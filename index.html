@@ -1,0 +1,1300 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Gerador de Certificados e Relatórios</title>
+
+  <!--
+    Bibliotecas usadas:
+    - SheetJS: lê Excel
+    - Docxtemplater + PizZip: preenche modelos Word .docx
+    - JSZip: cria o ZIP final com pastas e arquivos
+  -->
+  <script src="https://unpkg.com/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+  <script src="https://unpkg.com/docxtemplater@3.68.7/build/docxtemplater.js"></script>
+  <script src="https://unpkg.com/pizzip@3.2.0/dist/pizzip.js"></script>
+  <script src="https://unpkg.com/jszip@3.10.1/dist/jszip.min.js"></script>
+
+  <style>
+    :root {
+      --bg: #0f172a;
+      --card: #111c33;
+      --card-2: #16223d;
+      --text: #e5e7eb;
+      --muted: #94a3b8;
+      --line: rgba(255,255,255,.11);
+      --primary: #38bdf8;
+      --primary-2: #0ea5e9;
+      --success: #22c55e;
+      --warning: #f59e0b;
+      --danger: #ef4444;
+      --shadow: 0 22px 60px rgba(0,0,0,.35);
+      --radius: 18px;
+    }
+
+    * {
+      box-sizing: border-box;
+    }
+
+    body {
+      margin: 0;
+      min-height: 100vh;
+      font-family: Inter, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      background:
+        radial-gradient(circle at top left, rgba(56,189,248,.22), transparent 34%),
+        radial-gradient(circle at top right, rgba(34,197,94,.13), transparent 30%),
+        linear-gradient(135deg, #020617 0%, #0f172a 48%, #111827 100%);
+      color: var(--text);
+    }
+
+    .container {
+      width: min(1180px, calc(100% - 32px));
+      margin: 0 auto;
+      padding: 34px 0 60px;
+    }
+
+    header {
+      display: grid;
+      gap: 14px;
+      margin-bottom: 26px;
+    }
+
+    .badge {
+      display: inline-flex;
+      width: fit-content;
+      align-items: center;
+      gap: 8px;
+      padding: 8px 12px;
+      border: 1px solid var(--line);
+      border-radius: 999px;
+      color: #bae6fd;
+      background: rgba(14,165,233,.11);
+      font-size: 13px;
+      font-weight: 700;
+    }
+
+    h1 {
+      margin: 0;
+      font-size: clamp(30px, 5vw, 54px);
+      line-height: 1;
+      letter-spacing: -1.7px;
+    }
+
+    .subtitle {
+      color: var(--muted);
+      max-width: 860px;
+      font-size: 17px;
+      line-height: 1.65;
+      margin: 0;
+    }
+
+    .grid {
+      display: grid;
+      grid-template-columns: 1.08fr .92fr;
+      gap: 18px;
+      align-items: start;
+    }
+
+    @media (max-width: 920px) {
+      .grid {
+        grid-template-columns: 1fr;
+      }
+    }
+
+    .card {
+      background: linear-gradient(180deg, rgba(17,28,51,.96), rgba(15,23,42,.96));
+      border: 1px solid var(--line);
+      border-radius: var(--radius);
+      box-shadow: var(--shadow);
+      overflow: hidden;
+    }
+
+    .card-header {
+      padding: 18px 20px;
+      border-bottom: 1px solid var(--line);
+      display: flex;
+      justify-content: space-between;
+      gap: 12px;
+      align-items: center;
+      background: rgba(255,255,255,.025);
+    }
+
+    .card-title {
+      margin: 0;
+      font-size: 18px;
+    }
+
+    .card-body {
+      padding: 20px;
+    }
+
+    .step {
+      display: grid;
+      gap: 9px;
+      padding: 16px;
+      border: 1px solid var(--line);
+      border-radius: 16px;
+      background: rgba(255,255,255,.03);
+      margin-bottom: 14px;
+    }
+
+    .step-top {
+      display: flex;
+      gap: 10px;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+    }
+
+    .step-title {
+      font-weight: 800;
+      color: #f8fafc;
+    }
+
+    .help {
+      color: var(--muted);
+      font-size: 13px;
+      line-height: 1.45;
+    }
+
+    input[type="file"], input[type="text"], select {
+      width: 100%;
+      border: 1px solid var(--line);
+      color: var(--text);
+      background: #071224;
+      border-radius: 13px;
+      padding: 13px 14px;
+      outline: none;
+      font: inherit;
+    }
+
+    input[type="file"]::file-selector-button {
+      border: 0;
+      border-radius: 10px;
+      padding: 9px 12px;
+      margin-right: 12px;
+      background: var(--primary);
+      color: #04111d;
+      font-weight: 900;
+      cursor: pointer;
+    }
+
+    input[type="file"]::file-selector-button:hover {
+      background: #7dd3fc;
+    }
+
+    select:disabled,
+    button:disabled,
+    input:disabled {
+      opacity: .48;
+      cursor: not-allowed;
+    }
+
+    .row {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 12px;
+    }
+
+    @media (max-width: 680px) {
+      .row {
+        grid-template-columns: 1fr;
+      }
+    }
+
+    label {
+      display: grid;
+      gap: 7px;
+      color: #cbd5e1;
+      font-size: 13px;
+      font-weight: 700;
+    }
+
+    .actions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 12px;
+      margin-top: 16px;
+    }
+
+    button {
+      border: 0;
+      border-radius: 13px;
+      padding: 13px 16px;
+      font: inherit;
+      font-weight: 900;
+      cursor: pointer;
+      color: #031521;
+      background: linear-gradient(135deg, var(--primary), #7dd3fc);
+      box-shadow: 0 10px 26px rgba(56,189,248,.18);
+    }
+
+    button.secondary {
+      background: rgba(255,255,255,.08);
+      color: var(--text);
+      border: 1px solid var(--line);
+      box-shadow: none;
+    }
+
+    button.danger {
+      background: rgba(239,68,68,.14);
+      color: #fecaca;
+      border: 1px solid rgba(239,68,68,.33);
+      box-shadow: none;
+    }
+
+    button:hover:not(:disabled) {
+      transform: translateY(-1px);
+      filter: brightness(1.04);
+    }
+
+    .stats {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 10px;
+      margin-bottom: 16px;
+    }
+
+    @media (max-width: 620px) {
+      .stats {
+        grid-template-columns: 1fr;
+      }
+    }
+
+    .stat {
+      border: 1px solid var(--line);
+      border-radius: 15px;
+      padding: 14px;
+      background: rgba(255,255,255,.035);
+    }
+
+    .stat strong {
+      display: block;
+      font-size: 25px;
+      margin-bottom: 4px;
+    }
+
+    .stat span {
+      color: var(--muted);
+      font-size: 12px;
+      font-weight: 800;
+      text-transform: uppercase;
+      letter-spacing: .4px;
+    }
+
+    .chips {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      max-height: 180px;
+      overflow: auto;
+      padding-right: 4px;
+    }
+
+    .chip {
+      border: 1px solid rgba(56,189,248,.25);
+      background: rgba(56,189,248,.09);
+      color: #bae6fd;
+      padding: 7px 9px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 800;
+    }
+
+    .chip.muted {
+      border-color: var(--line);
+      background: rgba(255,255,255,.04);
+      color: var(--muted);
+    }
+
+    .chip.warn {
+      border-color: rgba(245,158,11,.35);
+      background: rgba(245,158,11,.12);
+      color: #fde68a;
+    }
+
+    .preview-wrap {
+      width: 100%;
+      overflow: auto;
+      border: 1px solid var(--line);
+      border-radius: 15px;
+      background: rgba(0,0,0,.14);
+    }
+
+    table {
+      width: 100%;
+      min-width: 650px;
+      border-collapse: collapse;
+      font-size: 13px;
+    }
+
+    th, td {
+      border-bottom: 1px solid var(--line);
+      padding: 10px 12px;
+      text-align: left;
+      white-space: nowrap;
+      max-width: 280px;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    th {
+      position: sticky;
+      top: 0;
+      background: #0b1629;
+      color: #e0f2fe;
+      z-index: 1;
+    }
+
+    tr:last-child td {
+      border-bottom: 0;
+    }
+
+    .log {
+      border: 1px solid var(--line);
+      background: rgba(0,0,0,.22);
+      border-radius: 15px;
+      padding: 12px;
+      min-height: 90px;
+      max-height: 230px;
+      overflow: auto;
+      color: #cbd5e1;
+      font-size: 13px;
+      line-height: 1.5;
+      white-space: pre-wrap;
+    }
+
+    .progress {
+      margin-top: 12px;
+      display: none;
+      height: 12px;
+      border-radius: 999px;
+      overflow: hidden;
+      background: rgba(255,255,255,.09);
+      border: 1px solid var(--line);
+    }
+
+    .bar {
+      width: 0%;
+      height: 100%;
+      background: linear-gradient(90deg, var(--primary-2), var(--success));
+      transition: width .2s ease;
+    }
+
+    .notice {
+      border: 1px solid rgba(245,158,11,.35);
+      background: rgba(245,158,11,.09);
+      color: #fde68a;
+      border-radius: 15px;
+      padding: 13px;
+      font-size: 13px;
+      line-height: 1.5;
+      margin-top: 14px;
+    }
+
+    .success-box {
+      display: none;
+      border: 1px solid rgba(34,197,94,.35);
+      background: rgba(34,197,94,.10);
+      color: #bbf7d0;
+      border-radius: 15px;
+      padding: 13px;
+      font-size: 14px;
+      line-height: 1.5;
+      margin-top: 14px;
+    }
+
+    a.download-link {
+      display: inline-flex;
+      margin-top: 10px;
+      color: #031521;
+      background: #86efac;
+      border-radius: 12px;
+      padding: 11px 13px;
+      text-decoration: none;
+      font-weight: 900;
+    }
+
+    .small {
+      font-size: 12px;
+      color: var(--muted);
+    }
+
+    .template-list {
+      display: grid;
+      gap: 8px;
+    }
+
+    .template-item {
+      display: grid;
+      gap: 6px;
+      border: 1px solid var(--line);
+      border-radius: 14px;
+      padding: 11px;
+      background: rgba(255,255,255,.03);
+    }
+
+    .template-item strong {
+      color: #f8fafc;
+      font-size: 13px;
+    }
+
+    .footer-note {
+      margin-top: 16px;
+      color: var(--muted);
+      font-size: 12px;
+      line-height: 1.5;
+    }
+  </style>
+</head>
+
+<body>
+  <div class="container">
+    <header>
+      <div class="badge">⚡ Gerador automático em HTML + JS</div>
+      <h1>Gerador de Certificados e Relatórios</h1>
+      <p class="subtitle">
+        Importe uma planilha Excel, envie um ou mais modelos Word com tags como
+        <strong>{nome}</strong>, <strong>{cpf}</strong> e <strong>{funcao}</strong> — ou modelos antigos com
+        <strong>«NOME»</strong>, <strong>«CPF»</strong> —,
+        e baixe um ZIP com os documentos separados por colaborador.
+      </p>
+    </header>
+
+    <main class="grid">
+      <section class="card">
+        <div class="card-header">
+          <h2 class="card-title">Configuração</h2>
+          <span class="small">Tudo roda no navegador</span>
+        </div>
+
+        <div class="card-body">
+          <div class="step">
+            <div class="step-top">
+              <div class="step-title">1. Importe a planilha</div>
+            </div>
+            <input id="excelInput" type="file" accept=".xlsx,.xls,.csv" />
+            <div class="help">
+              A primeira linha da planilha deve ter os nomes das colunas, por exemplo:
+              nome, cpf, função, empresa, data, curso.
+            </div>
+          </div>
+
+          <div class="step">
+            <div class="step-top">
+              <div class="step-title">2. Escolha a aba e a coluna da pasta</div>
+            </div>
+
+            <div class="row">
+              <label>
+                Aba da planilha
+                <select id="sheetSelect" disabled></select>
+              </label>
+
+              <label>
+                Coluna para nome da pasta
+                <select id="folderColumnSelect" disabled></select>
+              </label>
+            </div>
+
+            <div class="help">
+              Essa coluna será usada para criar as pastas dentro do ZIP. Normalmente é a coluna
+              <strong>nome</strong>.
+            </div>
+          </div>
+
+          <div class="step">
+            <div class="step-top">
+              <div class="step-title">3. Importe os templates Word</div>
+            </div>
+            <input id="templateInput" type="file" accept=".docx" multiple />
+            <div class="help">
+              No Word, você pode usar tags entre chaves: <strong>{nome}</strong>, <strong>{cpf}</strong>,
+              <strong>{funcao}</strong>. Esta versão também aceita placeholders antigos do Word como
+              <strong>«NOME»</strong>, <strong>«CPF»</strong> e <strong>&lt;&lt;NOME&gt;&gt;</strong>. O app tenta aceitar colunas com acento:
+              "Função" vira tag <strong>{funcao}</strong>.
+            </div>
+          </div>
+
+          <div class="row">
+            <label>
+              Nome do ZIP final
+              <input id="zipNameInput" type="text" value="arquivos_gerados" />
+            </label>
+
+            <label>
+              Prefixo opcional nos arquivos
+              <input id="filePrefixInput" type="text" placeholder="Ex: Certificado - " />
+            </label>
+          </div>
+
+          <div class="actions">
+            <button id="generateBtn" disabled>Gerar ZIP</button>
+            <button class="secondary" id="analyzeBtn" disabled>Verificar tags</button>
+            <button class="danger" id="resetBtn">Limpar</button>
+          </div>
+
+          <div class="progress" id="progressWrap">
+            <div class="bar" id="progressBar"></div>
+          </div>
+
+          <div class="success-box" id="successBox"></div>
+
+          <div class="notice">
+            Importante: este MVP gera arquivos <strong>.docx</strong>. Conversão automática para PDF perfeita
+            normalmente precisa de backend/servidor ou de um app desktop, porque o navegador não converte Word
+            para PDF com fidelidade garantida.
+          </div>
+        </div>
+      </section>
+
+      <aside class="card">
+        <div class="card-header">
+          <h2 class="card-title">Resumo</h2>
+          <span class="small">Status da mágica ✨</span>
+        </div>
+
+        <div class="card-body">
+          <div class="stats">
+            <div class="stat">
+              <strong id="rowCount">0</strong>
+              <span>Linhas</span>
+            </div>
+            <div class="stat">
+              <strong id="columnCount">0</strong>
+              <span>Colunas</span>
+            </div>
+            <div class="stat">
+              <strong id="templateCount">0</strong>
+              <span>Templates</span>
+            </div>
+          </div>
+
+          <h3 class="card-title" style="font-size:15px;margin-bottom:10px;">Tags disponíveis</h3>
+          <div id="tagChips" class="chips">
+            <span class="chip muted">Importe uma planilha para ver as tags</span>
+          </div>
+
+          <h3 class="card-title" style="font-size:15px;margin:18px 0 10px;">Templates enviados</h3>
+          <div id="templateList" class="template-list">
+            <div class="chip muted" style="width:fit-content;">Nenhum template enviado</div>
+          </div>
+
+          <h3 class="card-title" style="font-size:15px;margin:18px 0 10px;">Log</h3>
+          <div class="log" id="logBox">Pronto para começar.</div>
+        </div>
+      </aside>
+    </main>
+
+    <section class="card" style="margin-top:18px;">
+      <div class="card-header">
+        <h2 class="card-title">Prévia da planilha</h2>
+        <span class="small">Mostrando até 8 linhas</span>
+      </div>
+      <div class="card-body">
+        <div id="preview" class="preview-wrap">
+          <table>
+            <tbody>
+              <tr>
+                <td style="color:#94a3b8;">Importe uma planilha para visualizar os dados aqui.</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+        <p class="footer-note">
+          Dica de ouro: mantenha os nomes das colunas simples. Exemplo: <strong>nome</strong>,
+          <strong>cpf</strong>, <strong>funcao</strong>, <strong>empresa</strong>, <strong>data_nr06</strong>.
+          Se tiver acento, o app tenta normalizar, mas Excel é igual gato: às vezes faz o que quer. 😄
+        </p>
+      </div>
+    </section>
+  </div>
+
+  <script>
+    const excelInput = document.getElementById("excelInput");
+    const templateInput = document.getElementById("templateInput");
+    const sheetSelect = document.getElementById("sheetSelect");
+    const folderColumnSelect = document.getElementById("folderColumnSelect");
+    const generateBtn = document.getElementById("generateBtn");
+    const analyzeBtn = document.getElementById("analyzeBtn");
+    const resetBtn = document.getElementById("resetBtn");
+    const rowCount = document.getElementById("rowCount");
+    const columnCount = document.getElementById("columnCount");
+    const templateCount = document.getElementById("templateCount");
+    const tagChips = document.getElementById("tagChips");
+    const templateList = document.getElementById("templateList");
+    const logBox = document.getElementById("logBox");
+    const preview = document.getElementById("preview");
+    const zipNameInput = document.getElementById("zipNameInput");
+    const filePrefixInput = document.getElementById("filePrefixInput");
+    const progressWrap = document.getElementById("progressWrap");
+    const progressBar = document.getElementById("progressBar");
+    const successBox = document.getElementById("successBox");
+
+    let workbook = null;
+    let rawRows = [];
+    let preparedRows = [];
+    let columns = [];
+    let normalizedColumns = [];
+    let templateFiles = [];
+
+    function log(message, type = "info") {
+      const icon = {
+        info: "ℹ️",
+        success: "✅",
+        warn: "⚠️",
+        error: "❌"
+      }[type] || "ℹ️";
+
+      const time = new Date().toLocaleTimeString("pt-BR", {
+        hour: "2-digit",
+        minute: "2-digit"
+      });
+
+      logBox.textContent += `\n[${time}] ${icon} ${message}`;
+      logBox.scrollTop = logBox.scrollHeight;
+    }
+
+    function clearLog(message = "Pronto para começar.") {
+      logBox.textContent = message;
+    }
+
+    function normalizeKey(value) {
+      return String(value || "")
+        .trim()
+        .normalize("NFD")
+        .replace(/[\u0300-\u036f]/g, "")
+        .replace(/[çÇ]/g, "c")
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, "_")
+        .replace(/^_+|_+$/g, "");
+    }
+
+    function normalizeTagName(tag) {
+      // Converte «NOME», {NOME}, <<DATA NR06>>, Função etc. para nomes amigáveis:
+      // nome, data_nr06, funcao...
+      return normalizeKey(
+        String(tag || "")
+          .replace(/[{}]/g, "")
+          .replace(/[«»]/g, "")
+          .replace(/<</g, "")
+          .replace(/>>/g, "")
+          .trim()
+      );
+    }
+
+    function addKeyVariants(target, key, value) {
+      const cleanKey = String(key || "").trim();
+      const normalized = normalizeKey(cleanKey);
+      const cleanValue = value == null ? "" : String(value).trim();
+
+      if (cleanKey) {
+        target[cleanKey] = cleanValue;
+        target[cleanKey.toUpperCase()] = cleanValue;
+        target[cleanKey.toLowerCase()] = cleanValue;
+      }
+
+      if (normalized) {
+        target[normalized] = cleanValue;
+        target[normalized.toUpperCase()] = cleanValue;
+
+        // Atalho útil para templates antigos que usam «FUNC» ou «FUNÇ».
+        if (normalized === "funcao") {
+          target.func = cleanValue;
+          target.FUNC = cleanValue;
+        }
+      }
+    }
+
+    function normalizePlaceholdersInXml(xml) {
+      let output = String(xml || "");
+
+      // Suporte para mala direta/Word: «NOME», «CPF», «DATA_NR06».
+      output = output.replace(/«\s*([^»]+?)\s*»/g, function(_, tag) {
+        const normalized = normalizeTagName(tag);
+        return normalized ? `{${normalized}}` : "";
+      });
+
+      // Suporte para texto digitado como <<NOME>>.
+      output = output.replace(/&lt;&lt;\s*([^<>]+?)\s*&gt;&gt;/g, function(_, tag) {
+        const normalized = normalizeTagName(tag);
+        return normalized ? `{${normalized}}` : "";
+      });
+
+      // Também normaliza tags simples entre chaves: {NOME} vira {nome}.
+      // Mantém tags avançadas do Docxtemplater, como {#itens} e {/itens}, sem mexer.
+      output = output.replace(/{\s*([^{}#/^!][^{}]*?)\s*}/g, function(match, tag) {
+        const normalized = normalizeTagName(tag);
+        return normalized ? `{${normalized}}` : match;
+      });
+
+      return output;
+    }
+
+    function preprocessTemplateZip(zip) {
+      Object.keys(zip.files).forEach(path => {
+        if (!path.endsWith(".xml")) return;
+        if (!path.startsWith("word/")) return;
+
+        const file = zip.file(path);
+        if (!file) return;
+
+        const originalXml = file.asText();
+        const updatedXml = normalizePlaceholdersInXml(originalXml);
+
+        if (updatedXml !== originalXml) {
+          zip.file(path, updatedXml);
+        }
+      });
+
+      return zip;
+    }
+
+    function sanitizeFileName(name) {
+      return String(name || "")
+        .trim()
+        .replace(/[<>:"/\\|?*\x00-\x1F]/g, "-")
+        .replace(/\s+/g, " ")
+        .slice(0, 90) || "sem_nome";
+    }
+
+    function baseName(filename) {
+      return String(filename || "template")
+        .replace(/\.[^/.]+$/, "")
+        .trim();
+    }
+
+    function isBlankRow(row) {
+      return Object.values(row).every(value => String(value || "").trim() === "");
+    }
+
+    function makePreparedRow(row) {
+      const prepared = {};
+
+      for (const [key, value] of Object.entries(row)) {
+        addKeyVariants(prepared, key, value);
+      }
+
+      return prepared;
+    }
+
+    function getSelectedFolderValue(row, index) {
+      const selectedColumn = folderColumnSelect.value;
+      const normalizedSelected = normalizeKey(selectedColumn);
+
+      return (
+        row[selectedColumn] ||
+        row[normalizedSelected] ||
+        row.nome ||
+        row.name ||
+        `colaborador_${index + 1}`
+      );
+    }
+
+    function updateButtons() {
+      const hasRows = preparedRows.length > 0;
+      const hasTemplates = templateFiles.length > 0;
+
+      folderColumnSelect.disabled = !hasRows;
+      sheetSelect.disabled = !workbook;
+      generateBtn.disabled = !(hasRows && hasTemplates);
+      analyzeBtn.disabled = !hasTemplates;
+    }
+
+    function renderStats() {
+      rowCount.textContent = preparedRows.length;
+      columnCount.textContent = columns.length;
+      templateCount.textContent = templateFiles.length;
+    }
+
+    function renderTagChips() {
+      tagChips.innerHTML = "";
+
+      if (!columns.length) {
+        tagChips.innerHTML = '<span class="chip muted">Importe uma planilha para ver as tags</span>';
+        return;
+      }
+
+      const all = [];
+
+      columns.forEach(col => {
+        const normalized = normalizeKey(col);
+        all.push(normalized || col);
+      });
+
+      [...new Set(all)].forEach(tag => {
+        const span = document.createElement("span");
+        span.className = "chip";
+        span.textContent = `{${tag}}`;
+        tagChips.appendChild(span);
+      });
+    }
+
+    function renderFolderColumns() {
+      folderColumnSelect.innerHTML = "";
+
+      columns.forEach(col => {
+        const option = document.createElement("option");
+        option.value = col;
+        option.textContent = `${col}  →  {${normalizeKey(col)}}`;
+        folderColumnSelect.appendChild(option);
+      });
+
+      const likelyName = columns.find(col => normalizeKey(col) === "nome")
+        || columns.find(col => normalizeKey(col).includes("nome"))
+        || columns[0];
+
+      if (likelyName) folderColumnSelect.value = likelyName;
+    }
+
+    function renderPreview() {
+      if (!rawRows.length) {
+        preview.innerHTML = `
+          <table>
+            <tbody>
+              <tr><td style="color:#94a3b8;">Importe uma planilha para visualizar os dados aqui.</td></tr>
+            </tbody>
+          </table>
+        `;
+        return;
+      }
+
+      const visibleRows = rawRows.slice(0, 8);
+      const headers = columns;
+
+      const thead = `
+        <thead>
+          <tr>
+            ${headers.map(h => `<th>${escapeHtml(h)}</th>`).join("")}
+          </tr>
+        </thead>
+      `;
+
+      const tbody = `
+        <tbody>
+          ${visibleRows.map(row => `
+            <tr>
+              ${headers.map(h => `<td title="${escapeHtml(row[h] || "")}">${escapeHtml(row[h] || "")}</td>`).join("")}
+            </tr>
+          `).join("")}
+        </tbody>
+      `;
+
+      preview.innerHTML = `<table>${thead}${tbody}</table>`;
+    }
+
+    function renderTemplateList(items = []) {
+      templateList.innerHTML = "";
+
+      if (!templateFiles.length) {
+        templateList.innerHTML = '<div class="chip muted" style="width:fit-content;">Nenhum template enviado</div>';
+        return;
+      }
+
+      templateFiles.forEach(file => {
+        const item = document.createElement("div");
+        item.className = "template-item";
+        item.innerHTML = `
+          <strong>${escapeHtml(file.name)}</strong>
+          <span class="small">${formatBytes(file.size)}</span>
+        `;
+        templateList.appendChild(item);
+      });
+
+      if (items.length) {
+        items.forEach(result => {
+          const item = document.createElement("div");
+          item.className = "template-item";
+          const missingHtml = result.missing.length
+            ? `<div class="chips">${result.missing.map(tag => `<span class="chip warn">{${escapeHtml(tag)}}</span>`).join("")}</div>`
+            : `<span class="chip" style="width:fit-content;">Todas as tags encontradas ✅</span>`;
+
+          item.innerHTML = `
+            <strong>${escapeHtml(result.fileName)}</strong>
+            <span class="small">Tags encontradas: ${result.tags.length ? result.tags.map(t => `{${t}}`).join(", ") : "nenhuma"}</span>
+            ${missingHtml}
+          `;
+          templateList.appendChild(item);
+        });
+      }
+    }
+
+    function escapeHtml(value) {
+      return String(value ?? "")
+        .replaceAll("&", "&amp;")
+        .replaceAll("<", "&lt;")
+        .replaceAll(">", "&gt;")
+        .replaceAll('"', "&quot;")
+        .replaceAll("'", "&#039;");
+    }
+
+    function formatBytes(bytes) {
+      if (!bytes) return "0 KB";
+      const sizes = ["B", "KB", "MB", "GB"];
+      const i = Math.floor(Math.log(bytes) / Math.log(1024));
+      return `${(bytes / Math.pow(1024, i)).toFixed(1)} ${sizes[i]}`;
+    }
+
+    function setProgress(percent) {
+      progressWrap.style.display = "block";
+      progressBar.style.width = `${Math.max(0, Math.min(100, percent))}%`;
+    }
+
+    function hideProgress() {
+      setTimeout(() => {
+        progressWrap.style.display = "none";
+        progressBar.style.width = "0%";
+      }, 1200);
+    }
+
+    function showSuccess(html) {
+      successBox.style.display = "block";
+      successBox.innerHTML = html;
+    }
+
+    function hideSuccess() {
+      successBox.style.display = "none";
+      successBox.innerHTML = "";
+    }
+
+    async function readExcelFile(file) {
+      const data = await file.arrayBuffer();
+      workbook = XLSX.read(data, {
+        type: "array",
+        cellDates: true
+      });
+
+      sheetSelect.innerHTML = "";
+
+      workbook.SheetNames.forEach(name => {
+        const option = document.createElement("option");
+        option.value = name;
+        option.textContent = name;
+        sheetSelect.appendChild(option);
+      });
+
+      parseSelectedSheet();
+      log(`Planilha carregada: ${file.name}`, "success");
+    }
+
+    function parseSelectedSheet() {
+      if (!workbook) return;
+
+      const sheetName = sheetSelect.value || workbook.SheetNames[0];
+      const sheet = workbook.Sheets[sheetName];
+
+      rawRows = XLSX.utils.sheet_to_json(sheet, {
+        defval: "",
+        raw: false
+      }).filter(row => !isBlankRow(row));
+
+      columns = rawRows.length ? Object.keys(rawRows[0]) : [];
+      normalizedColumns = columns.map(normalizeKey);
+      preparedRows = rawRows.map(makePreparedRow);
+
+      renderStats();
+      renderFolderColumns();
+      renderTagChips();
+      renderPreview();
+      updateButtons();
+
+      if (preparedRows.length) {
+        clearLog("Planilha pronta.");
+        log(`Aba selecionada: ${sheetName}`, "info");
+        log(`${preparedRows.length} linha(s) encontrada(s).`, "success");
+        log(`${columns.length} coluna(s) encontrada(s).`, "success");
+      } else {
+        clearLog("A planilha foi lida, mas nenhuma linha com dados foi encontrada.");
+        log("Confira se a primeira linha tem os nomes das colunas.", "warn");
+      }
+    }
+
+    async function extractTagsFromDocx(file) {
+      const arrayBuffer = await file.arrayBuffer();
+      const zip = new PizZip(arrayBuffer);
+      const tags = new Set();
+
+      Object.keys(zip.files).forEach(path => {
+        if (!path.startsWith("word/") || !path.endsWith(".xml")) return;
+
+        const xmlFile = zip.file(path);
+        if (!xmlFile) return;
+
+        const text = normalizePlaceholdersInXml(xmlFile.asText());
+        const regex = /{([^{}]+)}/g;
+        let match;
+
+        while ((match = regex.exec(text)) !== null) {
+          let tag = String(match[1] || "").trim();
+
+          // Ignora tags avançadas de loop/condição do Docxtemplater, mas mantém placeholders simples.
+          if (/^[#\/^!]/.test(tag)) continue;
+
+          tag = normalizeTagName(tag);
+
+          if (!tag) continue;
+
+          tags.add(tag);
+        }
+      });
+
+      return [...tags].sort();
+    }
+
+    async function analyzeTemplates() {
+      hideSuccess();
+
+      if (!templateFiles.length) {
+        alert("Envie pelo menos um template .docx.");
+        return [];
+      }
+
+      const availableKeys = new Set();
+      columns.forEach(col => {
+        availableKeys.add(col);
+        availableKeys.add(col.toUpperCase());
+        availableKeys.add(col.toLowerCase());
+        availableKeys.add(normalizeKey(col));
+        availableKeys.add(normalizeKey(col).toUpperCase());
+      });
+
+      const results = [];
+
+      clearLog("Verificando tags dos templates...");
+
+      for (const file of templateFiles) {
+        try {
+          const tags = await extractTagsFromDocx(file);
+          const missing = tags.filter(tag => {
+            return !availableKeys.has(tag) && !availableKeys.has(normalizeKey(tag));
+          });
+
+          results.push({
+            fileName: file.name,
+            tags,
+            missing
+          });
+
+          if (missing.length) {
+            log(`${file.name}: tags sem coluna na planilha → ${missing.map(t => `{${t}}`).join(", ")}`, "warn");
+          } else {
+            log(`${file.name}: tudo certo nas tags.`, "success");
+          }
+        } catch (error) {
+          results.push({
+            fileName: file.name,
+            tags: [],
+            missing: [`Erro ao ler: ${error.message}`]
+          });
+          log(`Erro ao analisar ${file.name}: ${error.message}`, "error");
+        }
+      }
+
+      renderTemplateList(results);
+      return results;
+    }
+
+    async function generateZip() {
+      hideSuccess();
+
+      if (!preparedRows.length) {
+        alert("Importe uma planilha com dados.");
+        return;
+      }
+
+      if (!templateFiles.length) {
+        alert("Importe pelo menos um template Word.");
+        return;
+      }
+
+      clearLog("Iniciando geração dos documentos...");
+      setProgress(2);
+
+      const zipFinal = new JSZip();
+      const errors = [];
+      let generatedCount = 0;
+
+      const totalDocs = preparedRows.length * templateFiles.length;
+      let processedDocs = 0;
+
+      for (let rowIndex = 0; rowIndex < preparedRows.length; rowIndex++) {
+        const row = preparedRows[rowIndex];
+        const folderName = sanitizeFileName(getSelectedFolderValue(row, rowIndex));
+        const personFolder = zipFinal.folder(folderName);
+
+        for (const templateFile of templateFiles) {
+          try {
+            const templateBuffer = await templateFile.arrayBuffer();
+            const templateZip = preprocessTemplateZip(new PizZip(templateBuffer));
+
+            const doc = new window.docxtemplater(templateZip, {
+              paragraphLoop: true,
+              linebreaks: true,
+              nullGetter: () => ""
+            });
+
+            doc.render(row);
+
+            const output = doc.getZip().generate({
+              type: "uint8array",
+              mimeType: "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+            });
+
+            const prefix = filePrefixInput.value || "";
+            const outputFileName = sanitizeFileName(`${prefix}${baseName(templateFile.name)} - ${folderName}.docx`);
+
+            personFolder.file(outputFileName, output);
+            generatedCount++;
+          } catch (error) {
+            errors.push({
+              pessoa: folderName,
+              template: templateFile.name,
+              erro: error.message
+            });
+
+            log(`Erro em "${folderName}" / "${templateFile.name}": ${error.message}`, "error");
+          } finally {
+            processedDocs++;
+            setProgress((processedDocs / totalDocs) * 82);
+          }
+        }
+      }
+
+      if (errors.length) {
+        const errorText = [
+          "RELATÓRIO DE ERROS",
+          "==================",
+          "",
+          ...errors.map((err, index) => {
+            return `${index + 1}. Pessoa/Pasta: ${err.pessoa}\nTemplate: ${err.template}\nErro: ${err.erro}\n`;
+          })
+        ].join("\n");
+
+        zipFinal.file("relatorio_de_erros.txt", errorText);
+        log(`${errors.length} erro(s) encontrados. Um relatório de erros foi incluído no ZIP.`, "warn");
+      }
+
+      log("Compactando arquivos em ZIP...", "info");
+      setProgress(88);
+
+      const blob = await zipFinal.generateAsync({
+        type: "blob",
+        compression: "DEFLATE",
+        compressionOptions: { level: 6 }
+      }, metadata => {
+        setProgress(88 + (metadata.percent * 0.12));
+      });
+
+      const zipName = sanitizeFileName(zipNameInput.value || "arquivos_gerados") + ".zip";
+      const url = URL.createObjectURL(blob);
+
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = zipName;
+      link.click();
+
+      setTimeout(() => URL.revokeObjectURL(url), 60000);
+
+      setProgress(100);
+      hideProgress();
+
+      log(`ZIP gerado: ${zipName}`, "success");
+      log(`${generatedCount} documento(s) gerado(s).`, "success");
+
+      showSuccess(`
+        <strong>Pronto! ZIP gerado com sucesso.</strong><br>
+        Documentos gerados: <strong>${generatedCount}</strong><br>
+        Erros: <strong>${errors.length}</strong><br>
+        Se o download não aparecer, verifique se o navegador bloqueou downloads automáticos.
+      `);
+    }
+
+    function resetAll() {
+      workbook = null;
+      rawRows = [];
+      preparedRows = [];
+      columns = [];
+      normalizedColumns = [];
+      templateFiles = [];
+
+      excelInput.value = "";
+      templateInput.value = "";
+      sheetSelect.innerHTML = "";
+      folderColumnSelect.innerHTML = "";
+      sheetSelect.disabled = true;
+      folderColumnSelect.disabled = true;
+      zipNameInput.value = "arquivos_gerados";
+      filePrefixInput.value = "";
+
+      renderStats();
+      renderTagChips();
+      renderTemplateList();
+      renderPreview();
+      updateButtons();
+      hideSuccess();
+      hideProgress();
+      clearLog("Tudo limpo. Bora começar de novo.");
+    }
+
+    excelInput.addEventListener("change", async event => {
+      const file = event.target.files[0];
+      hideSuccess();
+
+      if (!file) return;
+
+      try {
+        await readExcelFile(file);
+      } catch (error) {
+        clearLog("Erro ao ler a planilha.");
+        log(error.message, "error");
+        alert("Não consegui ler a planilha. Confira se o arquivo é .xlsx, .xls ou .csv.");
+      }
+    });
+
+    sheetSelect.addEventListener("change", () => {
+      hideSuccess();
+      parseSelectedSheet();
+    });
+
+    templateInput.addEventListener("change", event => {
+      hideSuccess();
+      templateFiles = [...event.target.files].filter(file => file.name.toLowerCase().endsWith(".docx"));
+
+      renderStats();
+      renderTemplateList();
+      updateButtons();
+
+      if (templateFiles.length) {
+        log(`${templateFiles.length} template(s) Word carregado(s).`, "success");
+      } else {
+        log("Nenhum template .docx válido foi enviado.", "warn");
+      }
+    });
+
+    analyzeBtn.addEventListener("click", analyzeTemplates);
+    generateBtn.addEventListener("click", generateZip);
+    resetBtn.addEventListener("click", resetAll);
+
+    window.addEventListener("error", event => {
+      log(`Erro geral: ${event.message}`, "error");
+    });
+
+    // Checagem básica das bibliotecas.
+    window.addEventListener("load", () => {
+      const missing = [];
+      if (!window.XLSX) missing.push("SheetJS/XLSX");
+      if (!window.docxtemplater) missing.push("Docxtemplater");
+      if (!window.PizZip) missing.push("PizZip");
+      if (!window.JSZip) missing.push("JSZip");
+
+      if (missing.length) {
+        log(`Bibliotecas não carregadas: ${missing.join(", ")}. Verifique sua internet.`, "error");
+      } else {
+        log("Bibliotecas carregadas. Sistema pronto. Versão aceita {nome}, «NOME» e <<NOME>>.", "success");
+      }
+    });
+  </script>
+</body>
+</html>
