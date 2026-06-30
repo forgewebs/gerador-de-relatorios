@@ -733,10 +733,17 @@
       return output;
     }
 
+    function isTextXmlPath(path) {
+      // Só processa os XMLs que realmente carregam texto/placeholders do documento.
+      // NUNCA mexer em theme*, settings, fontTable, webSettings, styles, numbering, etc,
+      // porque esses arquivos contêm GUIDs entre chaves (ex: {5C22544A-...}) que a regex
+      // de placeholders confundia com tags, corrompendo o .docx.
+      return /^word\/(document|header\d*|footer\d*|footnotes|endnotes)\.xml$/.test(path);
+    }
+
     function preprocessTemplateZip(zip) {
       Object.keys(zip.files).forEach(path => {
-        if (!path.endsWith(".xml")) return;
-        if (!path.startsWith("word/")) return;
+        if (!isTextXmlPath(path)) return;
 
         const file = zip.file(path);
         if (!file) return;
@@ -1017,7 +1024,7 @@
       const tags = new Set();
 
       Object.keys(zip.files).forEach(path => {
-        if (!path.startsWith("word/") || !path.endsWith(".xml")) return;
+        if (!isTextXmlPath(path)) return;
 
         const xmlFile = zip.file(path);
         if (!xmlFile) return;
