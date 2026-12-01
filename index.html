@@ -15,6 +15,8 @@
   <script src="https://unpkg.com/docxtemplater@3.68.7/build/docxtemplater.js"></script>
   <script src="https://unpkg.com/pizzip@3.2.0/dist/pizzip.js"></script>
   <script src="https://unpkg.com/jszip@3.10.1/dist/jszip.min.js"></script>
+  <!-- Supabase: login de usuários -->
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
 
   <style>
     :root {
@@ -446,13 +448,90 @@
       font-size: 12px;
       line-height: 1.5;
     }
+
+    /* ===================== LOGIN ===================== */
+    .app-hidden { display: none !important; }
+    .auth-screen { min-height: 100vh; display: grid; place-items: center; padding: 24px 16px; }
+    .auth-card {
+      width: min(420px, 100%);
+      background: linear-gradient(180deg, rgba(17,28,51,.96), rgba(15,23,42,.96));
+      border: 1px solid var(--line); border-radius: var(--radius); box-shadow: var(--shadow);
+      padding: 30px 26px; display: grid; gap: 16px;
+    }
+    .auth-card h1 { font-size: 28px; letter-spacing: -.8px; }
+    .auth-card form { display: grid; gap: 14px; }
+    .auth-card input[type="email"], .auth-card input[type="password"] {
+      width: 100%; border: 1px solid var(--line); color: var(--text); background: #071224;
+      border-radius: 13px; padding: 13px 14px; outline: none; font: inherit;
+    }
+    .auth-card input:focus { border-color: var(--primary); }
+    .auth-card button[type="submit"] { width: 100%; }
+    .auth-msg { display: none; border-radius: 12px; padding: 11px 12px; font-size: 13px; line-height: 1.45; }
+    .auth-msg.error { display: block; border: 1px solid rgba(239,68,68,.35); background: rgba(239,68,68,.12); color: #fecaca; }
+    .auth-msg.info { display: block; border: 1px solid rgba(56,189,248,.35); background: rgba(56,189,248,.10); color: #bae6fd; }
+    .link-btn {
+      background: none !important; border: 0; box-shadow: none !important; color: var(--primary);
+      padding: 0; font-weight: 700; font-size: 13px; justify-self: center;
+    }
+    .loading-screen { min-height: 100vh; display: grid; place-items: center; color: var(--muted); }
+    .user-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; }
+    .user-info { display: flex; align-items: center; gap: 10px; font-size: 13px; color: var(--muted); }
+    .user-info button { padding: 9px 13px; font-size: 13px; }
+    .user-info span { max-width: 240px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   </style>
 </head>
 
 <body>
-  <div class="container">
+  <!-- Tela de carregamento (enquanto verifica se já existe sessão) -->
+  <div id="loadingScreen" class="loading-screen">Verificando acesso...</div>
+
+  <!-- Tela de login -->
+  <div id="authScreen" class="auth-screen app-hidden">
+    <div class="auth-card">
+      <div class="badge">🔒 Acesso restrito</div>
+      <h1>Entrar</h1>
+      <p class="help" style="margin:0;">Use o e-mail e a senha cadastrados para acessar o gerador.</p>
+      <form id="loginForm">
+        <label>
+          E-mail
+          <input id="loginEmail" type="email" autocomplete="username" required />
+        </label>
+        <label>
+          Senha
+          <input id="loginPassword" type="password" autocomplete="current-password" required />
+        </label>
+        <button type="submit" id="loginBtn">Entrar</button>
+      </form>
+      <button type="button" class="link-btn" id="forgotBtn">Esqueci minha senha</button>
+      <div id="authMsg" class="auth-msg"></div>
+    </div>
+  </div>
+
+  <!-- Tela para criar nova senha (quando abre o link de recuperação do e-mail) -->
+  <div id="resetScreen" class="auth-screen app-hidden">
+    <div class="auth-card">
+      <div class="badge">🔑 Nova senha</div>
+      <h1>Definir nova senha</h1>
+      <form id="resetForm">
+        <label>
+          Nova senha (mínimo 6 caracteres)
+          <input id="newPassword" type="password" autocomplete="new-password" minlength="6" required />
+        </label>
+        <button type="submit" id="savePasswordBtn">Salvar nova senha</button>
+      </form>
+      <div id="resetMsg" class="auth-msg"></div>
+    </div>
+  </div>
+
+  <div class="container app-hidden" id="appContainer">
     <header>
-      <div class="badge">⚡ Gerador automático em HTML + JS</div>
+      <div class="user-bar">
+        <div class="badge">⚡ Gerador automático em HTML + JS</div>
+        <div class="user-info">
+          <span id="userEmail"></span>
+          <button class="secondary" id="logoutBtn" type="button">Sair</button>
+        </div>
+      </div>
       <h1>Gerador de Certificados e Relatórios</h1>
       <p class="subtitle">
         Importe uma planilha Excel, envie um ou mais modelos Word com tags como
@@ -611,6 +690,239 @@
       </div>
     </section>
   </div>
+
+  <script>
+    // ===================== LOGIN COM SUPABASE =====================
+    const SUPABASE_URL = "https://tusiobljfjsnxleigshp.supabase.co";
+    const SUPABASE_KEY = "sb_publishable_bE6pVDqPEh9oY9NmVnWIlg_doRKuz8_";
+
+    const loadingScreen = document.getElementById("loadingScreen");
+    const authScreen = document.getElementById("authScreen");
+    const resetScreen = document.getElementById("resetScreen");
+    const appContainer = document.getElementById("appContainer");
+    const loginForm = document.getElementById("loginForm");
+    const loginEmail = document.getElementById("loginEmail");
+    const loginPassword = document.getElementById("loginPassword");
+    const loginBtn = document.getElementById("loginBtn");
+    const forgotBtn = document.getElementById("forgotBtn");
+    const authMsg = document.getElementById("authMsg");
+    const resetForm = document.getElementById("resetForm");
+    const newPassword = document.getElementById("newPassword");
+    const resetMsg = document.getElementById("resetMsg");
+    const userEmail = document.getElementById("userEmail");
+    const logoutBtn = document.getElementById("logoutBtn");
+
+    let supabaseClient = null;
+    let inPasswordRecovery = /type=recovery/.test(window.location.hash);
+
+    function showScreen(name) {
+      loadingScreen.classList.toggle("app-hidden", name !== "loading");
+      authScreen.classList.toggle("app-hidden", name !== "login");
+      resetScreen.classList.toggle("app-hidden", name !== "reset");
+      appContainer.classList.toggle("app-hidden", name !== "app");
+    }
+
+    function setMsg(el, text, type = "error") {
+      el.className = "auth-msg" + (text ? " " + type : "");
+      el.textContent = text || "";
+    }
+
+    function translateAuthError(error) {
+      const msg = String((error && error.message) || "");
+      if (/invalid login credentials/i.test(msg)) return "E-mail ou senha incorretos.";
+      if (/email not confirmed/i.test(msg)) return "Este e-mail ainda não foi confirmado. Verifique sua caixa de entrada.";
+      if (/rate limit|too many/i.test(msg)) return "Muitas tentativas. Aguarde alguns minutos e tente novamente.";
+      if (/password should be at least/i.test(msg)) return "A senha precisa ter pelo menos 6 caracteres.";
+      if (/same.*password|different from the old/i.test(msg)) return "A nova senha precisa ser diferente da anterior.";
+      if (/failed to fetch|network/i.test(msg)) return "Sem conexão com o servidor. Verifique sua internet.";
+      return msg || "Erro desconhecido.";
+    }
+
+    let accessCheckTimer = null;
+
+    function enterApp(session) {
+      userEmail.textContent = (session && session.user && session.user.email) || "";
+      showScreen("app");
+      startAccessCheck();
+    }
+
+    // Confere no servidor do Supabase se o usuário ainda existe e está ativo.
+    // Se ele foi apagado (ou bloqueado) no painel, desconecta na hora.
+    async function verifyUserStillValid() {
+      if (!supabaseClient || appContainer.classList.contains("app-hidden")) return true;
+      try {
+        const { data, error } = await supabaseClient.auth.getUser();
+        if (error || !data || !data.user) {
+          const msg = String((error && error.message) || "");
+          // Sem internet não derruba o usuário; só derruba se o servidor recusar.
+          if (/failed to fetch|network/i.test(msg)) return true;
+          await forceLogout("Seu acesso foi encerrado. Entre novamente ou fale com o administrador.");
+          return false;
+        }
+        return true;
+      } catch (e) {
+        return true;
+      }
+    }
+
+    function startAccessCheck() {
+      stopAccessCheck();
+      accessCheckTimer = setInterval(verifyUserStillValid, 60 * 1000); // a cada 1 minuto
+    }
+
+    function stopAccessCheck() {
+      if (accessCheckTimer) clearInterval(accessCheckTimer);
+      accessCheckTimer = null;
+    }
+
+    async function forceLogout(message) {
+      stopAccessCheck();
+      try { await supabaseClient.auth.signOut({ scope: "local" }); } catch (e) {}
+      if (typeof resetAll === "function") resetAll();
+      showScreen("login");
+      if (message) setMsg(authMsg, message);
+    }
+
+    // Também confere quando a pessoa volta para a aba do sistema.
+    document.addEventListener("visibilitychange", () => {
+      if (document.visibilityState === "visible") verifyUserStillValid();
+    });
+
+    async function initAuth() {
+      if (!window.supabase) {
+        showScreen("login");
+        setMsg(authMsg, "Não foi possível carregar o sistema de login. Verifique sua internet e recarregue a página.");
+        loginBtn.disabled = true;
+        forgotBtn.disabled = true;
+        return;
+      }
+
+      supabaseClient = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY, {
+        auth: {
+          // Não guarda o login no navegador: toda vez que a página for aberta
+          // ou atualizada, o usuário precisa digitar e-mail e senha de novo.
+          persistSession: false,
+          autoRefreshToken: true,
+          detectSessionInUrl: true
+        }
+      });
+
+      // Remove qualquer login antigo que tenha ficado salvo por versões anteriores.
+      try {
+        Object.keys(localStorage)
+          .filter(k => k.startsWith("sb-") && k.includes("auth-token"))
+          .forEach(k => localStorage.removeItem(k));
+      } catch (e) {}
+
+      supabaseClient.auth.onAuthStateChange((event, session) => {
+        if (event === "PASSWORD_RECOVERY") {
+          inPasswordRecovery = true;
+          showScreen("reset");
+          return;
+        }
+        if (event === "SIGNED_OUT") {
+          showScreen("login");
+          return;
+        }
+        if (session && !inPasswordRecovery && appContainer.classList.contains("app-hidden")) {
+          enterApp(session);
+        }
+      });
+
+      const { data, error } = await supabaseClient.auth.getSession();
+
+      if (inPasswordRecovery) {
+        showScreen("reset");
+      } else if (!error && data.session) {
+        // Só acontece logo após voltar do link de recuperação de senha.
+        enterApp(data.session);
+      } else {
+        showScreen("login");
+      }
+    }
+
+    loginForm.addEventListener("submit", async event => {
+      event.preventDefault();
+      setMsg(authMsg, "");
+      loginBtn.disabled = true;
+      loginBtn.textContent = "Entrando...";
+
+      try {
+        const { data, error } = await supabaseClient.auth.signInWithPassword({
+          email: loginEmail.value.trim(),
+          password: loginPassword.value
+        });
+
+        if (error) {
+          setMsg(authMsg, translateAuthError(error));
+          return;
+        }
+
+        loginPassword.value = "";
+        enterApp(data.session);
+      } catch (error) {
+        setMsg(authMsg, translateAuthError(error));
+      } finally {
+        loginBtn.disabled = false;
+        loginBtn.textContent = "Entrar";
+      }
+    });
+
+    forgotBtn.addEventListener("click", async () => {
+      const email = loginEmail.value.trim();
+      if (!email) {
+        setMsg(authMsg, 'Digite seu e-mail no campo acima e clique de novo em "Esqueci minha senha".', "info");
+        loginEmail.focus();
+        return;
+      }
+
+      forgotBtn.disabled = true;
+      try {
+        const { error } = await supabaseClient.auth.resetPasswordForEmail(email, {
+          redirectTo: window.location.origin + window.location.pathname
+        });
+        if (error) setMsg(authMsg, translateAuthError(error));
+        else setMsg(authMsg, "Se esse e-mail estiver cadastrado, você vai receber um link para criar uma nova senha.", "info");
+      } catch (error) {
+        setMsg(authMsg, translateAuthError(error));
+      } finally {
+        forgotBtn.disabled = false;
+      }
+    });
+
+    resetForm.addEventListener("submit", async event => {
+      event.preventDefault();
+      setMsg(resetMsg, "");
+
+      const { error } = await supabaseClient.auth.updateUser({ password: newPassword.value });
+      if (error) {
+        setMsg(resetMsg, translateAuthError(error));
+        return;
+      }
+
+      newPassword.value = "";
+      inPasswordRecovery = false;
+      history.replaceState(null, "", window.location.pathname);
+      const { data } = await supabaseClient.auth.getSession();
+      if (data.session) enterApp(data.session);
+      else showScreen("login");
+    });
+
+    logoutBtn.addEventListener("click", async () => {
+      logoutBtn.disabled = true;
+      stopAccessCheck();
+      try {
+        await supabaseClient.auth.signOut({ scope: "local" });
+      } finally {
+        logoutBtn.disabled = false;
+        // Limpa os dados carregados para o próximo usuário não ver nada.
+        if (typeof resetAll === "function") resetAll();
+        showScreen("login");
+      }
+    });
+
+    window.addEventListener("load", initAuth);
+  </script>
 
   <script>
     const excelInput = document.getElementById("excelInput");
@@ -1105,6 +1417,9 @@
 
     async function generateZip() {
       hideSuccess();
+
+      // Antes de gerar, confirma que o usuário ainda tem acesso.
+      if (typeof verifyUserStillValid === "function" && !(await verifyUserStillValid())) return;
 
       if (!preparedRows.length) {
         alert("Importe uma planilha com dados.");
